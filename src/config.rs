@@ -120,6 +120,8 @@ mod tests {
             "prefix = '{gold[Community]'",
             "prefix = '[Community]}'",
             r#"prefix = "two\nlines""#,
+            r#"prefix = "two\u2028lines""#,
+            r#"prefix = "two\u2029paragraphs""#,
             r#"prefix = "raw\u0004code""#,
             "prefix = 'test'\ncolour = 'red'",
             "prefix = []",
@@ -127,13 +129,20 @@ mod tests {
         ] {
             assert!(parse(invalid).is_err(), "{invalid}");
         }
-        assert!(parse(&format!("prefix = '{}'", "社".repeat(32))).is_err());
-        assert_eq!(compile(&"a".repeat(93)).unwrap().len(), MAX_PREFIX_BYTES);
-        assert!(compile(&"a".repeat(94)).is_err());
         assert!(
             parse("prefix = ['[Community]', '{typo}[Community]']")
                 .unwrap_err()
                 .contains("prefix entry 2")
         );
+    }
+
+    #[test]
+    fn wire_budget_counts_utf8_text_compiled_colors_and_spacing() {
+        let text = format!("{{bluegrey}}[{}]", "社".repeat(30));
+        let wire = compile(&text).unwrap();
+        assert_eq!(wire.len(), 96);
+        assert!(wire.starts_with(" \x0a["));
+        assert!(wire.ends_with("]\x01 "));
+        assert!(compile(&format!("{text}!")).is_err());
     }
 }

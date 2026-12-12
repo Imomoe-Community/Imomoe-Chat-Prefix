@@ -90,10 +90,10 @@ extern "C" fn on_reload(slot: i32, context: i32, _: &Arr<Str>) -> i32 {
 pub extern "C" fn GetChatPrefix(out: &mut Str) -> bool {
     catch_unwind(AssertUnwindSafe(|| {
         let state = STATE.lock().unwrap_or_else(|e| e.into_inner());
-        let prefix = match (state.active, state.prefixes.as_slice()) {
-            (false, _) | (_, []) => return false,
-            (_, [only]) => only,
-            (_, choices) => choices
+        let prefix = match state.prefixes.as_slice() {
+            [] => return false,
+            [only] => only,
+            choices => choices
                 .choose(&mut rand::rng())
                 .expect("nonempty prefix list"),
         };
@@ -224,14 +224,50 @@ mod tests {
     ) {
     }
 
+    static ADD_OK: AtomicBool = AtomicBool::new(false);
     static REMOVE_OK: AtomicBool = AtomicBool::new(false);
+    static COMMAND_REGISTRATION: Mutex<Option<CommandRegistration>> = Mutex::new(None);
 
-    unsafe extern "C" fn add(_: &Str, _: &Str, _: i64, _: CommandCallback, _: u8) -> bool {
+    struct CommandRegistration {
+        name: String,
+        flags: i64,
+        hook: u8,
+        callback: CommandCallback,
+    }
+
+    unsafe extern "C" fn add(
+        name: &Str,
+        _: &Str,
+        flags: i64,
+        callback: CommandCallback,
+        hook: u8,
+    ) -> bool {
+        let mut registration = COMMAND_REGISTRATION.lock().unwrap();
+        if registration.is_some() || !ADD_OK.load(Ordering::Relaxed) {
+            return false;
+        }
+        *registration = Some(CommandRegistration {
+            name: name.as_str().to_owned(),
+            flags,
+            hook,
+            callback,
+        });
         true
     }
 
-    unsafe extern "C" fn remove(_: &Str, _: CommandCallback) -> bool {
-        REMOVE_OK.load(Ordering::Relaxed)
+    unsafe extern "C" fn remove(name: &Str, callback: CommandCallback) -> bool {
+        let mut registration = COMMAND_REGISTRATION.lock().unwrap();
+        if REMOVE_OK.load(Ordering::Relaxed)
+            && registration.as_ref().is_some_and(|registered| {
+                registered.name == name.as_str()
+                    && std::ptr::fn_addr_eq(registered.callback, callback)
+            })
+        {
+            registration.take();
+            true
+        } else {
+            false
+        }
     }
 
     #[test]
@@ -279,17 +315,38 @@ mod tests {
         let args = Arr::<Str>::new();
         let mut out = Str::from_str("unchanged");
         let current = || STATE.lock().unwrap().prefixes.clone();
+        let invoke_reload = |slot, context| {
+            let callback = {
+                let registration = COMMAND_REGISTRATION.lock().unwrap();
+                let entry = registration
+                    .as_ref()
+                    .expect("reload command is registered in S2SDK");
+                assert_eq!(entry.name, "imomoe_chat_prefix_reload");
+                assert_eq!(entry.hook, 0); // S2SDK HookMode::Pre
+                assert_eq!(entry.flags & (1 << 25), 0); // FCVAR_CLIENT_CAN_EXECUTE
+                entry.callback
+            };
+            callback(slot, context, &args)
+        };
 
+        // A rejected registration must not activate the prefix or remove a
+        // command the plugin never owned.
+        start().unwrap();
+        assert!(!GetChatPrefix(&mut out));
+        assert_eq!(out.as_str(), "unchanged");
+        end().unwrap();
+
+        ADD_OK.store(true, Ordering::Relaxed);
         start().unwrap();
         assert!(GetChatPrefix(&mut out));
         assert_eq!(out.as_str(), " [Community]\x01 ");
 
         std::fs::write(&path, "prefix = '{green}[Community]'").unwrap();
-        assert_eq!(on_reload(0, CONSOLE_CONTEXT, &args), HANDLED);
-        assert_eq!(on_reload(SERVER_SLOT, 1, &args), HANDLED);
+        assert_eq!(invoke_reload(0, 0), HANDLED);
+        assert_eq!(invoke_reload(-1, 1), HANDLED);
         assert!(GetChatPrefix(&mut out));
         assert_eq!(out.as_str(), " [Community]\x01 ");
-        assert_eq!(on_reload(SERVER_SLOT, CONSOLE_CONTEXT, &args), HANDLED);
+        assert_eq!(invoke_reload(-1, 0), HANDLED);
         assert_eq!(current(), [" \x04[Community]\x01 "]);
         assert!(GetChatPrefix(&mut out));
         assert_eq!(out.as_str(), " \x04[Community]\x01 ");
@@ -299,7 +356,7 @@ mod tests {
             "prefix = ['{bluegrey}[Community]', '{gold}【Community】']",
         )
         .unwrap();
-        assert_eq!(on_reload(SERVER_SLOT, CONSOLE_CONTEXT, &args), HANDLED);
+        assert_eq!(invoke_reload(-1, 0), HANDLED);
         let multiple = current();
         assert_eq!(
             multiple,
@@ -309,10 +366,10 @@ mod tests {
         assert!(multiple.iter().any(|prefix| prefix == out.as_str()));
 
         std::fs::write(&path, "prefix = ['{red}[Community]', '{rgb}[Community]']").unwrap();
-        assert_eq!(on_reload(SERVER_SLOT, CONSOLE_CONTEXT, &args), HANDLED);
+        assert_eq!(invoke_reload(-1, 0), HANDLED);
         assert_eq!(current(), multiple);
         std::fs::remove_file(&path).unwrap();
-        assert_eq!(on_reload(SERVER_SLOT, CONSOLE_CONTEXT, &args), HANDLED);
+        assert_eq!(invoke_reload(-1, 0), HANDLED);
         assert_eq!(current(), multiple);
 
         std::fs::write(&path, "prefix = '{green}[Community]'").unwrap();
@@ -321,14 +378,12 @@ mod tests {
         out.set("unchanged");
         assert!(!GetChatPrefix(&mut out));
         assert_eq!(out.as_str(), "unchanged");
-        assert_eq!(on_reload(SERVER_SLOT, CONSOLE_CONTEXT, &args), HANDLED);
-        assert!(reload(&path).is_err());
+        assert_eq!(invoke_reload(-1, 0), HANDLED);
         assert!(!GetChatPrefix(&mut out));
-        assert!(STATE.lock().unwrap().registered);
 
         REMOVE_OK.store(true, Ordering::Relaxed);
         end().unwrap();
-        assert!(!STATE.lock().unwrap().registered);
+        assert!(COMMAND_REGISTRATION.lock().unwrap().is_none());
         start().unwrap();
         assert!(GetChatPrefix(&mut out));
         assert_eq!(out.as_str(), " \x04[Community]\x01 ");
@@ -340,7 +395,7 @@ mod tests {
         assert!(!GetChatPrefix(&mut out));
         assert_eq!(out.as_str(), "unchanged");
         std::fs::write(&path, "prefix = '{green}[Community]'").unwrap();
-        assert_eq!(on_reload(SERVER_SLOT, CONSOLE_CONTEXT, &args), HANDLED);
+        assert_eq!(invoke_reload(-1, 0), HANDLED);
         assert!(GetChatPrefix(&mut out));
         end().unwrap();
         unsafe {
