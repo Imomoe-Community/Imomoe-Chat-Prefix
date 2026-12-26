@@ -4,7 +4,7 @@
   "name": "imomoe_chat_prefix",
   "description": "Shared configurable chat prefix for CS2 plugins",
   "author": "Mai Ooizumi",
-  "website": "https://github.com/Mai-Ooizumi",
+  "website": "https://github.com/Imomoe-Community/Imomoe-Chat-Prefix",
   "license": "AGPL-3.0-or-later",
   "entry": "bin/imomoe_chat_prefix",
   "language": "rust",
