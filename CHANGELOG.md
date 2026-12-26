@@ -8,6 +8,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.1] - 2026-12-27
+
+### 简体中文
+
+- **前缀选择与边界加固**：简化随机前缀抽取逻辑，补齐 FFI 线缆边界与热重载边界回归测试。
+- **工具链与依赖升级**：将 Rust 工具链升级至 `1.101.0` 并更新 Cargo 依赖；修正 `imomoe_chat_prefix.pplugin` 的 `website` 链接并完善发布流水线校验。
+- **文档整理**：统一英文默认 `README.md` 与简体中文 `README.zh-CN.md`，并补齐消费端调用示例的 `plugify::is_loaded` 热卸载检查。
+
+### English
+
+- **Selection & Boundary Hardening**: Simplified prefix selection and added regression tests for FFI wire and reload boundaries.
+- **Toolchain & Dependencies**: Upgraded the Rust toolchain to `1.101.0` and updated Cargo dependencies; updated `imomoe_chat_prefix.pplugin`'s `website` field to the repository URL and hardened release workflow verification.
+- **Documentation**: Standardized English-default `README.md` and Simplified Chinese `README.zh-CN.md`, and updated the consumer FFI example with the `plugify::is_loaded` hot-unload guard.
+
 ## [0.1.0] - 2026-11-17
 
 ### 简体中文
