@@ -16,7 +16,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 plugify = { git = "https://github.com/untrustedmodders/rust-plugify", rev = "5f7d5f4f2821dd3e47a4254d2bfe1db6ec08c9aa" }
-rand = { version = "=0.10.3", features = ["unbiased"] }
+rand = { version = "0.10.5", features = ["unbiased"] }
 serde = { version = "1", features = ["derive"] }
 toml = "1"
 
